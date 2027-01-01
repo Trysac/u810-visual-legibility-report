@@ -1,0 +1,1 @@
+{"label":"EXAMPLE starting values, configurable and not validated","min_unit_background_contrast":3.0,"min_text_contrast":4.5,"min_silhouette_difference":0.15,"silhouette_size":16,"unit_floor_distance":0.05,"index":{"formula":"weighted_sum","weights":{"contrast":0.4,"silhouette":0.3,"path":0.3},"contrast_full":7.0,"silhouette_full":0.5}}
