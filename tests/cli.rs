@@ -1,7 +1,11 @@
-//! Launches the built `legibility` command as a separate process.
+//! Runs the command in this process, and once as the built `legibility` program.
+//!
+//! Coverage of a spawned program is not collected on every platform, so the
+//! cases call `run_cli` directly and one test checks the program itself.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use visual_legibility_report::cli::run_cli;
 use visual_legibility_report::png::encode;
 
 const LIMITS: &str = r#"{"min_unit_background_contrast":3.0,"min_text_contrast":4.5,"min_silhouette_difference":0.15,"silhouette_size":16,"unit_floor_distance":0.05,"index":{"formula":"weighted_sum","weights":{"contrast":0.4,"silhouette":0.3,"path":0.3},"contrast_full":10.0,"silhouette_full":1.0}}"#;
@@ -15,6 +19,17 @@ fn fresh(name: &str) -> PathBuf {
 }
 
 fn legibility(args: &[&str]) -> (i32, String, String) {
+    let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = run_cli(&args, 1_700_000_000, &mut out, &mut err);
+    (
+        code,
+        String::from_utf8(out).unwrap(),
+        String::from_utf8(err).unwrap(),
+    )
+}
+
+fn program(args: &[&str]) -> (i32, String, String) {
     let o = Command::new(env!("CARGO_BIN_EXE_legibility"))
         .args(args)
         .output()
@@ -92,6 +107,12 @@ fn report_command_end_to_end() {
         s(&out2),
     ];
     assert_eq!(legibility(&none).0, 3);
+    let (code, stdout, _) = program(&again);
+    assert_eq!(code, 0, "{stdout}");
+    assert!(stdout.contains("advisory"));
+    assert_eq!(program(&args).0, 2);
+    std::fs::remove_dir_all(&out2).unwrap();
+    assert_eq!(program(&none).0, 3);
     let _ = std::fs::remove_dir_all(&d);
 }
 
