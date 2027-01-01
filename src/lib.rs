@@ -15,7 +15,7 @@ pub use analysis::{
     read_limits,
 };
 pub use json::Json;
-pub use run::{RunInput, RunOutput, run};
+pub use run::{NamedFile, RunInput, RunOutput, run};
 
 /// Tool name written to every report.
 pub const TOOL_NAME: &str = "visual-legibility-report";

@@ -4,8 +4,8 @@ use proptest::prelude::*;
 use visual_legibility_report::png::{decode, encode, encode_raw, zlib_inflate};
 use visual_legibility_report::sha256::sha256_hex;
 use visual_legibility_report::{
-    Error, Json, RunInput, RunOutput, analyze, contrast_ratio, iso_date, parse_hex, parse_regions,
-    read_limits, run,
+    Error, Json, NamedFile, RunInput, RunOutput, analyze, contrast_ratio, iso_date, parse_hex,
+    parse_regions, read_limits, run,
 };
 
 const LIMITS: &str = r#"{"min_unit_background_contrast":3.0,"min_text_contrast":4.5,"min_silhouette_difference":0.15,"silhouette_size":16,"unit_floor_distance":0.05,"index":{"formula":"weighted_sum","weights":{"contrast":0.4,"silhouette":0.3,"path":0.3},"contrast_full":10.0,"silhouette_full":1.0}}"#;
@@ -28,7 +28,7 @@ fn try_run(
     caps: Vec<(String, Vec<u8>)>,
     zones: &str,
     limits: &str,
-    local: Option<(Vec<(String, Vec<u8>)>, String)>,
+    local: Option<(Vec<NamedFile>, String)>,
 ) -> Result<RunOutput, Error> {
     let aux = |_: &str| Err(Error::new("bad-path", "none"));
     run(&RunInput {
@@ -157,7 +157,7 @@ fn png_round_trip_and_errors() {
     let data: Vec<u8> = (0..12).collect();
     let bytes = encode(2, 2, 3, &data).unwrap();
     let img = decode(&bytes).unwrap();
-    assert_eq!((img.width, img.height, img.rgb), (2, 2, data));
+    assert_eq!((img.width, img.height, &img.rgb), (2, 2, &data));
     assert_eq!(decode(b"nope").unwrap_err().code(), "not-png");
     assert_eq!(decode(&bytes[..30]).unwrap_err().code(), "bad-png");
     assert!(encode(2, 2, 2, &data).is_err());
@@ -240,7 +240,7 @@ fn limits_errors_and_missing() {
 fn regions_errors_and_masks() {
     let none = |_: &str| Err(Error::new("bad-path", "none"));
     for bad in [
-        r#"{}"#,
+        "{}",
         r#"{"regions":[{"kind":"tree","name":"a","rect":[0,0,1,1]}]}"#,
         r#"{"regions":[{"kind":"unit","rect":[0,0,1,1]}]}"#,
         r#"{"regions":[{"kind":"unit","name":"a"}]}"#,
@@ -317,7 +317,7 @@ fn silhouette_close_and_floor_match() {
         |_, y| if y < 8 { [255, 255, 255] } else { [32, 32, 32] },
     );
     let img2 = png_of(32, 16, |x, y| {
-        if y < 8 && (x < 8 || x >= 16) {
+        if y < 8 && !(8..16).contains(&x) {
             [255, 255, 255]
         } else {
             [32, 32, 32]

@@ -117,8 +117,8 @@ fn codes(
 ) -> Result<(), Error> {
     loop {
         let sym = lit.decode(b)?;
-        if sym < 256 {
-            out.push(u8::try_from(sym).unwrap_or(0));
+        if let Ok(byte) = u8::try_from(sym) {
+            out.push(byte);
         } else if sym == 256 {
             return Ok(());
         } else {
@@ -261,18 +261,13 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
     }
 }
 
-/// Decodes a PNG (8-bit, non-interlaced, any colour type; alpha is ignored).
-///
-/// # Errors
-///
-/// Returns `not-png`, `bad-png`, `unsupported-png` or `too-large`.
-pub fn decode(bytes: &[u8]) -> Result<Image, Error> {
-    if bytes.len() > MAX_FILE_BYTES {
-        return Err(Error::new("too-large", "PNG file is too large"));
-    }
-    if !bytes.starts_with(&SIG) {
-        return Err(Error::new("not-png", "missing PNG signature"));
-    }
+struct Chunks {
+    header: [u8; 13],
+    palette: Vec<u8>,
+    data: Vec<u8>,
+}
+
+fn read_chunks(bytes: &[u8]) -> Result<Chunks, Error> {
     let mut pos = 8usize;
     let mut hdr: Option<[u8; 13]> = None;
     let mut idat: Vec<u8> = Vec::new();
@@ -303,7 +298,80 @@ pub fn decode(bytes: &[u8]) -> Result<Image, Error> {
             _ => {}
         }
     }
-    let h = hdr.ok_or_else(|| bad("missing IHDR"))?;
+    Ok(Chunks {
+        header: hdr.ok_or_else(|| bad("missing IHDR"))?,
+        palette: plte,
+        data: idat,
+    })
+}
+
+/// Undoes the row filters in place of `cur`; `prev` is the row above, already unfiltered.
+fn unfilter(filter: u8, cur: &mut [u8], prev: &[u8], channels: usize) -> Result<(), Error> {
+    for i in 0..cur.len() {
+        let (left, upper_left) = if i >= channels {
+            (cur[i - channels], prev[i - channels])
+        } else {
+            (0, 0)
+        };
+        let up = prev[i];
+        let add = match filter {
+            0 => 0,
+            1 => left,
+            2 => up,
+            3 => u8::try_from(u16::midpoint(u16::from(left), u16::from(up))).unwrap_or(0),
+            4 => paeth(left, up, upper_left),
+            _ => return Err(bad("bad filter type")),
+        };
+        cur[i] = cur[i].wrapping_add(add);
+    }
+    Ok(())
+}
+
+fn push_rgb(rgb: &mut Vec<u8>, colour_type: u8, row: &[u8], palette: &[u8]) -> Result<(), Error> {
+    match colour_type {
+        0 => {
+            for g in row {
+                rgb.extend_from_slice(&[*g, *g, *g]);
+            }
+        }
+        2 => rgb.extend_from_slice(row),
+        3 => {
+            for i in row {
+                let s = 3 * usize::from(*i);
+                let p = palette
+                    .get(s..s + 3)
+                    .ok_or_else(|| bad("palette index out of range"))?;
+                rgb.extend_from_slice(p);
+            }
+        }
+        4 => {
+            for c in row.as_chunks::<2>().0 {
+                rgb.extend_from_slice(&[c[0], c[0], c[0]]);
+            }
+        }
+        _ => {
+            for c in row.as_chunks::<4>().0 {
+                rgb.extend_from_slice(&c[..3]);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Decodes a PNG (8-bit, non-interlaced, any colour type; alpha is ignored).
+///
+/// # Errors
+///
+/// Returns `not-png`, `bad-png`, `unsupported-png` or `too-large`.
+pub fn decode(bytes: &[u8]) -> Result<Image, Error> {
+    if bytes.len() > MAX_FILE_BYTES {
+        return Err(Error::new("too-large", "PNG file is too large"));
+    }
+    if !bytes.starts_with(&SIG) {
+        return Err(Error::new("not-png", "missing PNG signature"));
+    }
+    let chunks = read_chunks(bytes)?;
+    let h = chunks.header;
     let width = usize::try_from(u32::from_be_bytes([h[0], h[1], h[2], h[3]])).unwrap_or(0);
     let height = usize::try_from(u32::from_be_bytes([h[4], h[5], h[6], h[7]])).unwrap_or(0);
     if width == 0 || height == 0 || width.checked_mul(height).is_none_or(|p| p > MAX_PIXELS) {
@@ -328,7 +396,7 @@ pub fn decode(bytes: &[u8]) -> Result<Image, Error> {
     };
     let stride = width * ch;
     let want = (stride + 1) * height;
-    let raw = zlib_inflate(&idat, want)?;
+    let raw = zlib_inflate(&chunks.data, want)?;
     if raw.len() != want {
         return Err(bad("pixel data has the wrong length"));
     }
@@ -338,47 +406,8 @@ pub fn decode(bytes: &[u8]) -> Result<Image, Error> {
         let base = y * (stride + 1);
         let ft = raw[base];
         let mut cur = raw[base + 1..base + 1 + stride].to_vec();
-        for i in 0..stride {
-            let a = if i >= ch { cur[i - ch] } else { 0 };
-            let b = prev[i];
-            let c = if i >= ch { prev[i - ch] } else { 0 };
-            let add = match ft {
-                0 => 0,
-                1 => a,
-                2 => b,
-                3 => u8::try_from((u16::from(a) + u16::from(b)) / 2).unwrap_or(0),
-                4 => paeth(a, b, c),
-                _ => return Err(bad("bad filter type")),
-            };
-            cur[i] = cur[i].wrapping_add(add);
-        }
-        match ct {
-            0 => {
-                for g in &cur {
-                    rgb.extend_from_slice(&[*g, *g, *g]);
-                }
-            }
-            2 => rgb.extend_from_slice(&cur),
-            3 => {
-                for i in &cur {
-                    let s = 3 * usize::from(*i);
-                    let p = plte
-                        .get(s..s + 3)
-                        .ok_or_else(|| bad("palette index out of range"))?;
-                    rgb.extend_from_slice(p);
-                }
-            }
-            4 => {
-                for c in cur.chunks_exact(2) {
-                    rgb.extend_from_slice(&[c[0], c[0], c[0]]);
-                }
-            }
-            _ => {
-                for c in cur.chunks_exact(4) {
-                    rgb.extend_from_slice(&c[..3]);
-                }
-            }
-        }
+        unfilter(ft, &mut cur, &prev, ch)?;
+        push_rgb(&mut rgb, ct, &cur, &chunks.palette)?;
         prev = cur;
     }
     Ok(Image { width, height, rgb })
@@ -413,7 +442,7 @@ fn adler32(data: &[u8]) -> u32 {
     (b << 16) | a
 }
 
-fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) -> Result<(), Error> {
+fn chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) -> Result<(), Error> {
     let n = u32::try_from(data.len()).map_err(|_| Error::new("too-large", "chunk too large"))?;
     out.extend_from_slice(&n.to_be_bytes());
     let mut body = kind.to_vec();
@@ -452,12 +481,12 @@ pub fn encode_raw(
     }
     z.extend_from_slice(&adler32(raw).to_be_bytes());
     let mut out = SIG.to_vec();
-    chunk(&mut out, b"IHDR", &ihdr)?;
+    chunk(&mut out, *b"IHDR", &ihdr)?;
     if let Some(p) = palette {
-        chunk(&mut out, b"PLTE", p)?;
+        chunk(&mut out, *b"PLTE", p)?;
     }
-    chunk(&mut out, b"IDAT", &z)?;
-    chunk(&mut out, b"IEND", &[])?;
+    chunk(&mut out, *b"IDAT", &z)?;
+    chunk(&mut out, *b"IEND", &[])?;
     Ok(out)
 }
 

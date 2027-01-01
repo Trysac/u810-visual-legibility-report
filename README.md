@@ -20,7 +20,9 @@ legibility report captures/ --regions zones.json --limits limits.json --out repo
 
 The output folder receives `report.json` (C5 `tool-report.v1`), `legibility.json` and, per capture, `greyscale.png` and `confusing_zones.png`. Existing files are replaced only with `--apply`. `--local-set <folder>` reads `ranking.json` (`{"order": [names, clear to confused]}`) and records in `local_set_pairs` how many pairs the index orders the same way.
 
-Exit codes: 0 pass or advisory, 1 error findings, 2 usage or configuration, 3 not measured.
+Captures and masks must be 8-bit, non-interlaced PNG files. Palettes stored at 1, 2 or 4 bits per pixel, which some encoders choose for images with few colours, 16-bit and interlaced files are reported as `unreadable-input` and never measured.
+
+Exit codes: 0 pass or advisory, 1 error findings, 2 usage or configuration, 3 not measured. The verdict is never `fail`: a capture that cannot be read adds an error finding, so the command exits 1 while the verdict stays `advisory`.
 
 ## Library
 

@@ -23,6 +23,14 @@ fn usage(m: &str) -> Error {
     Error::new("usage", m)
 }
 
+/// The value after an option. Another option is never taken as the value.
+fn value(next: Option<&String>, option: &str) -> Result<String, Error> {
+    match next {
+        Some(v) if !v.starts_with("--") => Ok(v.clone()),
+        _ => Err(usage(&format!("{option} needs a value"))),
+    }
+}
+
 fn parse_args(a: &[String]) -> Result<Args, Error> {
     if a.first().map(String::as_str) != Some("report") {
         return Err(usage("the first argument must be the command report"));
@@ -32,10 +40,10 @@ fn parse_args(a: &[String]) -> Result<Args, Error> {
     let mut apply = false;
     while let Some(x) = it.next() {
         match x.as_str() {
-            "--regions" => reg = it.next().cloned(),
-            "--out" => out = it.next().cloned(),
-            "--limits" => lim = it.next().cloned(),
-            "--local-set" => local = it.next().cloned(),
+            "--regions" => reg = Some(value(it.next(), x)?),
+            "--out" => out = Some(value(it.next(), x)?),
+            "--limits" => lim = Some(value(it.next(), x)?),
+            "--local-set" => local = Some(value(it.next(), x)?),
             "--apply" => apply = true,
             s if s.starts_with("--") => return Err(usage("unknown option")),
             _ => {

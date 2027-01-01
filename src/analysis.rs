@@ -499,7 +499,9 @@ pub fn parse_regions(
                 let img = png::decode(&read(p)?)?;
                 let bits = img
                     .rgb
-                    .chunks_exact(3)
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|c| u16::from(c[0]) + u16::from(c[1]) + u16::from(c[2]) > 381)
                     .collect();
                 Shape::Mask {
@@ -635,11 +637,11 @@ fn contrasts(c: &Ctx<'_>, f: &mut Vec<Finding>) -> Contrasts {
     Contrasts { ub, up, pb }
 }
 
-fn grid(c: &Ctx<'_>, u: &Unit, n: usize) -> Vec<bool> {
+fn grid(ctx: &Ctx<'_>, unit: &Unit, size: usize) -> Vec<bool> {
     let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0usize, 0usize);
-    for (i, m) in u.mask.iter().enumerate() {
-        if *m {
-            let (x, y) = (i % c.w, i / c.w);
+    for (i, inside) in unit.mask.iter().enumerate() {
+        if *inside {
+            let (x, y) = (i % ctx.w, i / ctx.w);
             x0 = x0.min(x);
             y0 = y0.min(y);
             x1 = x1.max(x);
@@ -647,52 +649,53 @@ fn grid(c: &Ctx<'_>, u: &Unit, n: usize) -> Vec<bool> {
         }
     }
     let (bw, bh) = (x1 - x0 + 1, y1 - y0 + 1);
-    let on = |i: usize| u.mask[i] && c.bg.is_none_or(|b| dist(c.px[i], b) > SILHOUETTE_EDGE);
-    let any = (0..u.mask.len()).any(on);
-    let mut out = Vec::with_capacity(n * n);
-    for gy in 0..n {
-        for gx in 0..n {
-            let sx = x0 + ((2 * gx + 1) * bw) / (2 * n);
-            let sy = y0 + ((2 * gy + 1) * bh) / (2 * n);
-            let i = sy * c.w + sx;
-            out.push(u.mask[i] && (!any || on(i)));
+    let on = |i: usize| {
+        unit.mask[i]
+            && ctx
+                .bg
+                .is_none_or(|floor| dist(ctx.px[i], floor) > SILHOUETTE_EDGE)
+    };
+    let any = (0..unit.mask.len()).any(on);
+    let mut out = Vec::with_capacity(size * size);
+    for gy in 0..size {
+        for gx in 0..size {
+            let sx = x0 + ((2 * gx + 1) * bw) / (2 * size);
+            let sy = y0 + ((2 * gy + 1) * bh) / (2 * size);
+            let i = sy * ctx.w + sx;
+            out.push(unit.mask[i] && (!any || on(i)));
         }
     }
     out
 }
 
-fn silhouettes(c: &Ctx<'_>, f: &mut Vec<Finding>) -> Vec<(String, String, f64)> {
+fn silhouettes(ctx: &Ctx<'_>, findings: &mut Vec<Finding>) -> Vec<(String, String, f64)> {
     let mut pairs = Vec::new();
-    let Some(n) = c.lim.sil_size else {
+    let Some(size) = ctx.lim.sil_size else {
         return pairs;
     };
-    let grids: Vec<Vec<bool>> = c.units.iter().map(|u| grid(c, u, n)).collect();
-    for i in 0..grids.len() {
-        for j in i + 1..grids.len() {
-            let diff = grids[i]
-                .iter()
-                .zip(&grids[j])
-                .filter(|(a, b)| a != b)
-                .count();
-            let d = count(diff) / count(n * n);
-            let (a, b) = (&c.units[i].name, &c.units[j].name);
-            if let Some(m) = c.lim.min_sil
-                && d < m
+    let grids: Vec<Vec<bool>> = ctx.units.iter().map(|u| grid(ctx, u, size)).collect();
+    for (i, first) in grids.iter().enumerate() {
+        for (j, second) in grids.iter().enumerate().skip(i + 1) {
+            let cells = first.iter().zip(second).filter(|(a, b)| a != b).count();
+            let diff = count(cells) / count(size * size);
+            let (left, right) = (&ctx.units[i].name, &ctx.units[j].name);
+            if let Some(min) = ctx.lim.min_sil
+                && diff < min
             {
-                f.push(Finding::new(
+                findings.push(Finding::new(
                     "silhouette-close",
                     "warning",
-                    &format!("{} and {}", clip(a, 100), clip(b, 100)),
-                    num(r4(d)),
-                    num(m),
+                    &format!("{} and {}", clip(left, 100), clip(right, 100)),
+                    num(r4(diff)),
+                    num(min),
                     format!(
-                        "silhouettes of {} and {} differ by {d:.4}, below min_silhouette_difference {m}",
-                        clip(a, 80),
-                        clip(b, 80)
+                        "silhouettes of {} and {} differ by {diff:.4}, below min_silhouette_difference {min}",
+                        clip(left, 80),
+                        clip(right, 80)
                     ),
                 ));
             }
-            pairs.push((a.clone(), b.clone(), d));
+            pairs.push((left.clone(), right.clone(), diff));
         }
     }
     pairs
@@ -875,19 +878,14 @@ fn zones_map(c: &Ctx<'_>) -> Vec<u8> {
     z
 }
 
-/// Measures one capture against the regions and limits.
-///
-/// # Errors
-///
-/// Returns `mask-size` when a mask region does not match the capture size.
-pub fn analyze(img: &Image, regions: &[Region], lim: &Limits) -> Result<Analysis, Error> {
-    let (w, h) = (img.width, img.height);
+fn linear_pixels(img: &Image) -> Vec<Rgb> {
     let table: Vec<f64> = (0..256u16)
         .map(|i| srgb_to_linear(f64::from(i) / 255.0))
         .collect();
-    let px: Vec<Rgb> = img
-        .rgb
-        .chunks_exact(3)
+    img.rgb
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|c| {
             [
                 table[usize::from(c[0])],
@@ -895,7 +893,62 @@ pub fn analyze(img: &Image, regions: &[Region], lim: &Limits) -> Result<Analysis
                 table[usize::from(c[2])],
             ]
         })
-        .collect();
+        .collect()
+}
+
+fn collect_units(
+    px: &[Rgb],
+    regions: &[Region],
+    cov: &[Vec<bool>],
+    findings: &mut Vec<Finding>,
+) -> Vec<Unit> {
+    let mut units = Vec::new();
+    for (r, c) in regions.iter().zip(cov) {
+        if r.kind == Kind::Unit {
+            match mean(px, c) {
+                Some(m) => units.push(Unit {
+                    name: r.name.clone(),
+                    mask: c.clone(),
+                    mean: m,
+                }),
+                None => findings.push(Finding::new(
+                    "empty-region",
+                    "warning",
+                    &r.name,
+                    Json::Null,
+                    Json::Null,
+                    "the unit region covers no pixel of the capture",
+                )),
+            }
+        }
+    }
+    units.sort_by(|a, b| a.name.cmp(&b.name));
+    units
+}
+
+fn pairs_json(pairs: &[(String, String, f64)]) -> Json {
+    Json::Arr(
+        pairs
+            .iter()
+            .map(|(a, b, d)| {
+                obj(vec![
+                    ("a", Json::Str(a.clone())),
+                    ("b", Json::Str(b.clone())),
+                    ("difference", num(r4(*d))),
+                ])
+            })
+            .collect(),
+    )
+}
+
+/// Measures one capture against the regions and limits.
+///
+/// # Errors
+///
+/// Returns `mask-size` when a mask region does not match the capture size.
+pub fn analyze(img: &Image, regions: &[Region], lim: &Limits) -> Result<Analysis, Error> {
+    let (w, h) = (img.width, img.height);
+    let px = linear_pixels(img);
     let mut cov = Vec::new();
     for r in regions {
         cov.push(r.coverage(w, h)?);
@@ -915,27 +968,7 @@ pub fn analyze(img: &Image, regions: &[Region], lim: &Limits) -> Result<Analysis
     let path_mask = union(Kind::Path);
     let path = mean(&px, &path_mask);
     let mut findings = Vec::new();
-    let mut units = Vec::new();
-    for (r, c) in regions.iter().zip(&cov) {
-        if r.kind == Kind::Unit {
-            match mean(&px, c) {
-                Some(m) => units.push(Unit {
-                    name: r.name.clone(),
-                    mask: c.clone(),
-                    mean: m,
-                }),
-                None => findings.push(Finding::new(
-                    "empty-region",
-                    "warning",
-                    &r.name,
-                    Json::Null,
-                    Json::Null,
-                    "the unit region covers no pixel of the capture",
-                )),
-            }
-        }
-    }
-    units.sort_by(|a, b| a.name.cmp(&b.name));
+    let units = collect_units(&px, regions, &cov, &mut findings);
     let ctx = Ctx {
         w,
         h,
@@ -962,25 +995,13 @@ pub fn analyze(img: &Image, regions: &[Region], lim: &Limits) -> Result<Analysis
             "the index needs two units, a path region, a background region and complete index limits",
         ));
     }
-    let pair_json = Json::Arr(
-        pairs
-            .iter()
-            .map(|(a, b, d)| {
-                obj(vec![
-                    ("a", Json::Str(a.clone())),
-                    ("b", Json::Str(b.clone())),
-                    ("difference", num(r4(*d))),
-                ])
-            })
-            .collect(),
-    );
     let detail = obj(vec![
         ("clarity_index", opt(index)),
         ("unit_background_contrast", named(&con.ub)),
         ("unit_path_contrast", named(&con.up)),
         ("path_background_contrast", opt(con.pb.map(r2))),
         ("path_cleanliness", opt(clean.map(r4))),
-        ("silhouette_pairs", pair_json),
+        ("silhouette_pairs", pairs_json(&pairs)),
         ("text_contrast", text),
         ("colour_blind", blind),
     ]);

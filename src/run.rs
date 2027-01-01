@@ -13,10 +13,13 @@ const MAX_CAPTURES: usize = 1000;
 const FORMULA: &str = "index = 100 * (w_contrast*contrast + w_silhouette*silhouette + w_path*path) / (w_contrast + w_silhouette + w_path)";
 const SCOPE_NOTE: &str = "The clarity index orders captures of the same game only; it is advisory.";
 
+/// A file as (relative name, bytes).
+pub type NamedFile = (String, Vec<u8>);
+
 /// Input of [`run`].
 pub struct RunInput<'a> {
     /// Captures as (relative name, file bytes), in processing order.
-    pub captures: Vec<(String, Vec<u8>)>,
+    pub captures: Vec<NamedFile>,
     /// File name of the regions file, for the report.
     pub zones_name: String,
     /// Text of the regions file (`zones.json`).
@@ -26,7 +29,7 @@ pub struct RunInput<'a> {
     /// Loads a mask file by relative path.
     pub read_aux: &'a dyn Fn(&str) -> Result<Vec<u8>, Error>,
     /// Optional local set: captures and the text of its `ranking.json` (names, clear to confused).
-    pub local_set: Option<(Vec<(String, Vec<u8>)>, String)>,
+    pub local_set: Option<(Vec<NamedFile>, String)>,
     /// ISO date-time written to the report.
     pub date: String,
 }
@@ -38,7 +41,7 @@ pub struct RunOutput {
     /// The content of `legibility.json`.
     pub legibility: Json,
     /// Images to write: (path relative to the output folder, PNG bytes).
-    pub images: Vec<(String, Vec<u8>)>,
+    pub images: Vec<NamedFile>,
     /// Readable summary printed by the command.
     pub text: String,
     /// Exit code: 0, 1 or 3 (2 is raised as an error).
@@ -78,7 +81,7 @@ fn measure(name: &str, bytes: &[u8], regions: &[Region], lim: &Limits) -> Result
 }
 
 fn local_pairs(
-    caps: &[(String, Vec<u8>)],
+    caps: &[NamedFile],
     ranking: &str,
     regions: &[Region],
     lim: &Limits,
@@ -145,21 +148,15 @@ fn image_key(name: &str) -> String {
     }
 }
 
-/// Measures the captures and builds the report, `legibility.json` and the images.
-///
-/// # Errors
-///
-/// Returns a configuration error (`invalid-json`, `invalid-limits`, `invalid-regions`,
-/// `mask-size`, `local-set`, `too-large`); the command maps these to exit code 2.
-pub fn run(input: &RunInput<'_>) -> Result<RunOutput, Error> {
-    if input.captures.len() > MAX_CAPTURES {
-        return Err(Error::new("too-large", "too many captures"));
-    }
-    let limits_json = Json::parse(&input.limits_text)?;
-    let config_sha = sha256_hex(input.limits_text.as_bytes());
-    let (lim, mut findings) = read_limits(&limits_json)?;
-    let regions = parse_regions(&input.zones_text, input.read_aux)?;
-    let mut inputs: Vec<Json> = input
+struct Measured {
+    name: String,
+    analysis: Analysis,
+    width: usize,
+    height: usize,
+}
+
+fn input_entries(input: &RunInput<'_>) -> Vec<Json> {
+    input
         .captures
         .iter()
         .map(|(n, b)| (n.as_str(), sha256_hex(b)))
@@ -173,84 +170,53 @@ pub fn run(input: &RunInput<'_>) -> Result<RunOutput, Error> {
                 ("sha256", Json::Str(h)),
             ])
         })
-        .collect();
-    inputs.truncate(MAX_CAPTURES + 1);
-    let mut results: Vec<(String, Analysis, usize, usize)> = Vec::new();
-    if !regions.is_empty() {
-        for (name, bytes) in &input.captures {
-            match measure(name, bytes, &regions, &lim)? {
-                Outcome::Done(a, w, h) => results.push((name.clone(), *a, w, h)),
-                Outcome::Skip(f) => findings.push(f),
-            }
-        }
-    }
-    let measured = !results.is_empty();
-    let mut images = Vec::new();
-    let mut captures_json = Vec::new();
-    let mut lines = Vec::new();
-    for (name, a, w, h) in &results {
-        for f in &a.findings {
-            let mut g = f.clone();
-            g.subject = clip(&format!("{name}: {}", f.subject), 300);
-            findings.push(g);
-        }
-        let key = image_key(name);
+        .collect()
+}
+
+/// Writes the two images of a capture and returns its entry for `legibility.json` and its text line.
+fn describe(item: &Measured, images: &mut Vec<NamedFile>) -> Result<(Json, String), Error> {
+    let (name, a) = (&item.name, &item.analysis);
+    let key = image_key(name);
+    for (file, pixels) in [
+        ("greyscale.png", &a.greyscale),
+        ("confusing_zones.png", &a.zones),
+    ] {
         images.push((
-            format!("{key}/greyscale.png"),
-            png::encode(*w, *h, 1, &a.greyscale)?,
-        ));
-        images.push((
-            format!("{key}/confusing_zones.png"),
-            png::encode(*w, *h, 1, &a.zones)?,
-        ));
-        let mut items = vec![("path".to_string(), Json::Str(name.clone()))];
-        if let Json::Obj(v) = &a.detail {
-            items.extend(v.clone());
-        }
-        captures_json.push(Json::Obj(items));
-        lines.push(match a.index {
-            Some(i) => format!("capture {}: clarity index {i:.2}", clip(name, 100)),
-            None => format!("capture {}: clarity index not computed", clip(name, 100)),
-        });
-    }
-    if !measured {
-        let (rule, msg, subject) = if input.captures.is_empty() {
-            ("no-captures", "no captures were given", "captures")
-        } else if regions.is_empty() {
-            ("no-regions", "the regions file holds no region", "regions")
-        } else {
-            (
-                "no-readable-captures",
-                "no capture could be measured",
-                "captures",
-            )
-        };
-        findings.push(Finding::new(
-            rule,
-            "info",
-            subject,
-            Json::Num(0.0),
-            Json::Null,
-            msg,
-        ));
-    } else {
-        findings.push(Finding::new(
-            "advisory-scope",
-            "info",
-            "clarity-index",
-            Json::Null,
-            Json::Null,
-            SCOPE_NOTE,
+            format!("{key}/{file}"),
+            png::encode(item.width, item.height, 1, pixels)?,
         ));
     }
-    let local = match &input.local_set {
-        Some((caps, ranking)) if !regions.is_empty() => {
-            Some(local_pairs(caps, ranking, &regions, &lim)?)
-        }
-        _ => None,
+    let mut entries = vec![("path".to_string(), Json::Str(name.clone()))];
+    if let Json::Obj(v) = &a.detail {
+        entries.extend(v.clone());
+    }
+    let line = match a.index {
+        Some(i) => format!("capture {}: clarity index {i:.2}", clip(name, 100)),
+        None => format!("capture {}: clarity index not computed", clip(name, 100)),
     };
-    let weights = lim.index_cfg().map_or(Json::Null, |i| i.weights_json());
-    let legibility = obj(vec![
+    Ok((Json::Obj(entries), line))
+}
+
+fn nothing_measured(no_captures: bool, no_regions: bool) -> Finding {
+    let (rule, msg, subject) = if no_captures {
+        ("no-captures", "no captures were given", "captures")
+    } else if no_regions {
+        ("no-regions", "the regions file holds no region", "regions")
+    } else {
+        (
+            "no-readable-captures",
+            "no capture could be measured",
+            "captures",
+        )
+    };
+    Finding::new(rule, "info", subject, Json::Num(0.0), Json::Null, msg)
+}
+
+fn legibility_json(lim: &Limits, captures: Vec<Json>, local: Option<Json>) -> Json {
+    let weights = lim
+        .index_cfg()
+        .map_or(Json::Null, super::analysis::IndexCfg::weights_json);
+    obj(vec![
         ("method", Json::Str(crate::analysis::CVD_METHOD.to_string())),
         (
             "source_url",
@@ -269,47 +235,15 @@ pub fn run(input: &RunInput<'_>) -> Result<RunOutput, Error> {
         ("index_note", Json::Str(SCOPE_NOTE.to_string())),
         ("index_formula", Json::Str(FORMULA.to_string())),
         ("index_weights", weights),
-        ("captures", Json::Arr(captures_json)),
+        ("captures", Json::Arr(captures)),
         ("local_set_pairs", local.unwrap_or(Json::Null)),
-    ]);
-    let verdict = if measured { "advisory" } else { "not_measured" };
-    let summary = if measured {
-        format!(
-            "advisory: {} capture(s) measured, {} finding(s); the clarity index orders captures of the same game only",
-            results.len(),
-            findings.len()
-        )
-    } else {
-        "not_measured: no capture was measured (no captures, no regions or no readable capture)"
-            .to_string()
-    };
-    let summary = clip(&summary, 200);
-    let exit_code = if !measured {
-        3
-    } else if findings.iter().any(|f| f.severity == "error") {
-        1
-    } else {
-        0
-    };
-    let report = obj(vec![
-        ("tool", Json::Str(TOOL_NAME.to_string())),
-        (
-            "tool_version",
-            Json::Str(env!("CARGO_PKG_VERSION").to_string()),
-        ),
-        ("date", Json::Str(input.date.clone())),
-        ("inputs", Json::Arr(inputs)),
-        ("config_sha256", Json::Str(config_sha)),
-        ("verdict", Json::Str(verdict.to_string())),
-        (
-            "findings",
-            Json::Arr(findings.iter().map(Finding::to_json).collect()),
-        ),
-        ("summary", Json::Str(summary.clone())),
-    ]);
+    ])
+}
+
+fn readable(summary: &str, lines: &[String], lim: &Limits, findings: &[Finding]) -> String {
     let mut text = String::new();
     let _ = writeln!(text, "{summary}");
-    for l in &lines {
+    for l in lines {
         let _ = writeln!(text, "{l}");
     }
     match lim.index_cfg() {
@@ -338,6 +272,104 @@ pub fn run(input: &RunInput<'_>) -> Result<RunOutput, Error> {
             clip(&f.subject, 120)
         );
     }
+    text
+}
+
+/// Measures the captures and builds the report, `legibility.json` and the images.
+///
+/// # Errors
+///
+/// Returns a configuration error (`invalid-json`, `invalid-limits`, `invalid-regions`,
+/// `mask-size`, `local-set`, `too-large`); the command maps these to exit code 2.
+pub fn run(input: &RunInput<'_>) -> Result<RunOutput, Error> {
+    if input.captures.len() > MAX_CAPTURES {
+        return Err(Error::new("too-large", "too many captures"));
+    }
+    let limits_json = Json::parse(&input.limits_text)?;
+    let config_sha = sha256_hex(input.limits_text.as_bytes());
+    let (lim, mut findings) = read_limits(&limits_json)?;
+    let regions = parse_regions(&input.zones_text, input.read_aux)?;
+    let mut results: Vec<Measured> = Vec::new();
+    if !regions.is_empty() {
+        for (name, bytes) in &input.captures {
+            match measure(name, bytes, &regions, &lim)? {
+                Outcome::Done(a, width, height) => results.push(Measured {
+                    name: name.clone(),
+                    analysis: *a,
+                    width,
+                    height,
+                }),
+                Outcome::Skip(f) => findings.push(f),
+            }
+        }
+    }
+    let measured = !results.is_empty();
+    let mut images = Vec::new();
+    let mut captures_json = Vec::new();
+    let mut lines = Vec::new();
+    for item in &results {
+        for f in &item.analysis.findings {
+            let mut g = f.clone();
+            g.subject = clip(&format!("{}: {}", item.name, f.subject), 300);
+            findings.push(g);
+        }
+        let (entry, line) = describe(item, &mut images)?;
+        captures_json.push(entry);
+        lines.push(line);
+    }
+    findings.push(if measured {
+        Finding::new(
+            "advisory-scope",
+            "info",
+            "clarity-index",
+            Json::Null,
+            Json::Null,
+            SCOPE_NOTE,
+        )
+    } else {
+        nothing_measured(input.captures.is_empty(), regions.is_empty())
+    });
+    let local = match &input.local_set {
+        Some((caps, ranking)) if !regions.is_empty() => {
+            Some(local_pairs(caps, ranking, &regions, &lim)?)
+        }
+        _ => None,
+    };
+    let legibility = legibility_json(&lim, captures_json, local);
+    let verdict = if measured { "advisory" } else { "not_measured" };
+    let summary = if measured {
+        format!(
+            "advisory: {} capture(s) measured, {} finding(s); the clarity index orders captures of the same game only",
+            results.len(),
+            findings.len()
+        )
+    } else {
+        "not_measured: no capture was measured (no captures, no regions or no readable capture)"
+            .to_string()
+    };
+    let summary = clip(&summary, 200);
+    let exit_code = if measured {
+        i32::from(findings.iter().any(|f| f.severity == "error"))
+    } else {
+        3
+    };
+    let report = obj(vec![
+        ("tool", Json::Str(TOOL_NAME.to_string())),
+        (
+            "tool_version",
+            Json::Str(env!("CARGO_PKG_VERSION").to_string()),
+        ),
+        ("date", Json::Str(input.date.clone())),
+        ("inputs", Json::Arr(input_entries(input))),
+        ("config_sha256", Json::Str(config_sha)),
+        ("verdict", Json::Str(verdict.to_string())),
+        (
+            "findings",
+            Json::Arr(findings.iter().map(Finding::to_json).collect()),
+        ),
+        ("summary", Json::Str(summary.clone())),
+    ]);
+    let text = readable(&summary, &lines, &lim, &findings);
     Ok(RunOutput {
         report,
         legibility,

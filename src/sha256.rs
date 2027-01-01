@@ -89,9 +89,9 @@ pub fn sha256_hex(data: &[u8]) -> String {
     }
     let bits = u64::try_from(data.len()).unwrap_or(0).wrapping_mul(8);
     msg.extend_from_slice(&bits.to_be_bytes());
-    for chunk in msg.chunks_exact(64) {
+    for chunk in msg.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for (x, b) in w.iter_mut().zip(chunk.chunks_exact(4)) {
+        for (x, b) in w.iter_mut().zip(chunk.as_chunks::<4>().0) {
             *x = u32::from_be_bytes([b[0], b[1], b[2], b[3]]);
         }
         for i in 16..64 {

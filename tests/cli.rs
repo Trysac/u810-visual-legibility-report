@@ -43,16 +43,18 @@ fn report_command_end_to_end() {
         }
     }
     std::fs::write(caps.join("shot.png"), encode(32, 32, 3, &px).unwrap()).unwrap();
-    std::fs::write(d.join("zones.json"), ZONES).unwrap();
-    std::fs::write(d.join("limits.json"), LIMITS).unwrap();
+    let zones = d.join("zones.json");
+    let limits = d.join("limits.json");
+    std::fs::write(&zones, ZONES).unwrap();
+    std::fs::write(&limits, LIMITS).unwrap();
     let out = d.join("out");
     let args = [
         "report",
         s(&caps),
         "--regions",
-        s(&d.join("zones.json")),
+        s(&zones),
         "--limits",
-        s(&d.join("limits.json")),
+        s(&limits),
         "--out",
         s(&out),
     ];
@@ -83,9 +85,9 @@ fn report_command_end_to_end() {
         "report",
         s(&empty),
         "--regions",
-        s(&d.join("zones.json")),
+        s(&zones),
         "--limits",
-        s(&d.join("limits.json")),
+        s(&limits),
         "--out",
         s(&out2),
     ];
@@ -112,4 +114,23 @@ fn usage_errors_exit_two() {
     ]);
     assert_eq!(code, 2);
     assert!(err.contains("usage:"));
+}
+
+#[test]
+fn an_option_is_never_taken_as_the_value_of_another() {
+    let (code, _, err) = legibility(&[
+        "report",
+        "captures",
+        "--regions",
+        "z.json",
+        "--out",
+        "o",
+        "--limits",
+        "--apply",
+    ]);
+    assert_eq!(code, 2);
+    assert!(err.contains("--limits needs a value"), "{err}");
+    let (code, _, err) = legibility(&["report", "captures", "--out"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("--out needs a value"), "{err}");
 }
