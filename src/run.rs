@@ -1,6 +1,8 @@
 //! Batch run: measures captures, builds the C5 report and `legibility.json`.
 
-use crate::analysis::{Analysis, Finding, Limits, Region, analyze, clip, parse_regions, read_limits};
+use crate::analysis::{
+    Analysis, Finding, Limits, Region, analyze, clip, parse_regions, read_limits,
+};
 use crate::json::{Json, obj};
 use crate::png;
 use crate::sha256::sha256_hex;
@@ -90,7 +92,9 @@ fn local_pairs(
         .ok_or_else(|| bad("ranking.json needs an order array of file names"))?;
     let mut idx: Vec<Option<f64>> = Vec::new();
     for n in order {
-        let name = n.as_str().ok_or_else(|| bad("order entries must be strings"))?;
+        let name = n
+            .as_str()
+            .ok_or_else(|| bad("order entries must be strings"))?;
         let (_, bytes) = caps
             .iter()
             .find(|(c, _)| c == name)
@@ -114,7 +118,10 @@ fn local_pairs(
     Ok(obj(vec![
         ("agreeing", Json::Num(f64::from(agree))),
         ("total", Json::Num(f64::from(total))),
-        ("files", Json::Num(f64::from(u32::try_from(order.len()).unwrap_or(0)))),
+        (
+            "files",
+            Json::Num(f64::from(u32::try_from(order.len()).unwrap_or(0))),
+        ),
     ]))
 }
 
@@ -122,10 +129,20 @@ fn image_key(name: &str) -> String {
     let stem = name.rsplit_once('.').map_or(name, |(s, _)| s);
     let k: String = stem
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
         .take(100)
         .collect();
-    if k.is_empty() { "capture".to_string() } else { k }
+    if k.is_empty() {
+        "capture".to_string()
+    } else {
+        k
+    }
 }
 
 /// Measures the captures and builds the report, `legibility.json` and the images.
@@ -146,8 +163,16 @@ pub fn run(input: &RunInput<'_>) -> Result<RunOutput, Error> {
         .captures
         .iter()
         .map(|(n, b)| (n.as_str(), sha256_hex(b)))
-        .chain(std::iter::once((input.zones_name.as_str(), sha256_hex(input.zones_text.as_bytes()))))
-        .map(|(n, h)| obj(vec![("path", Json::Str(clip(n, 300))), ("sha256", Json::Str(h))]))
+        .chain(std::iter::once((
+            input.zones_name.as_str(),
+            sha256_hex(input.zones_text.as_bytes()),
+        )))
+        .map(|(n, h)| {
+            obj(vec![
+                ("path", Json::Str(clip(n, 300))),
+                ("sha256", Json::Str(h)),
+            ])
+        })
         .collect();
     inputs.truncate(MAX_CAPTURES + 1);
     let mut results: Vec<(String, Analysis, usize, usize)> = Vec::new();
@@ -170,8 +195,14 @@ pub fn run(input: &RunInput<'_>) -> Result<RunOutput, Error> {
             findings.push(g);
         }
         let key = image_key(name);
-        images.push((format!("{key}/greyscale.png"), png::encode(*w, *h, 1, &a.greyscale)?));
-        images.push((format!("{key}/confusing_zones.png"), png::encode(*w, *h, 1, &a.zones)?));
+        images.push((
+            format!("{key}/greyscale.png"),
+            png::encode(*w, *h, 1, &a.greyscale)?,
+        ));
+        images.push((
+            format!("{key}/confusing_zones.png"),
+            png::encode(*w, *h, 1, &a.zones)?,
+        ));
         let mut items = vec![("path".to_string(), Json::Str(name.clone()))];
         if let Json::Obj(v) = &a.detail {
             items.extend(v.clone());
@@ -188,20 +219,43 @@ pub fn run(input: &RunInput<'_>) -> Result<RunOutput, Error> {
         } else if regions.is_empty() {
             ("no-regions", "the regions file holds no region", "regions")
         } else {
-            ("no-readable-captures", "no capture could be measured", "captures")
+            (
+                "no-readable-captures",
+                "no capture could be measured",
+                "captures",
+            )
         };
-        findings.push(Finding::new(rule, "info", subject, Json::Num(0.0), Json::Null, msg));
+        findings.push(Finding::new(
+            rule,
+            "info",
+            subject,
+            Json::Num(0.0),
+            Json::Null,
+            msg,
+        ));
     } else {
-        findings.push(Finding::new("advisory-scope", "info", "clarity-index", Json::Null, Json::Null, SCOPE_NOTE));
+        findings.push(Finding::new(
+            "advisory-scope",
+            "info",
+            "clarity-index",
+            Json::Null,
+            Json::Null,
+            SCOPE_NOTE,
+        ));
     }
     let local = match &input.local_set {
-        Some((caps, ranking)) if !regions.is_empty() => Some(local_pairs(caps, ranking, &regions, &lim)?),
+        Some((caps, ranking)) if !regions.is_empty() => {
+            Some(local_pairs(caps, ranking, &regions, &lim)?)
+        }
         _ => None,
     };
     let weights = lim.index_cfg().map_or(Json::Null, |i| i.weights_json());
     let legibility = obj(vec![
         ("method", Json::Str(crate::analysis::CVD_METHOD.to_string())),
-        ("source_url", Json::Str(crate::analysis::CVD_SOURCE_URL.to_string())),
+        (
+            "source_url",
+            Json::Str(crate::analysis::CVD_SOURCE_URL.to_string()),
+        ),
         ("colour_space", Json::Str("linear-light sRGB".to_string())),
         (
             "simulations",
@@ -226,7 +280,8 @@ pub fn run(input: &RunInput<'_>) -> Result<RunOutput, Error> {
             findings.len()
         )
     } else {
-        "not_measured: no capture was measured (no captures, no regions or no readable capture)".to_string()
+        "not_measured: no capture was measured (no captures, no regions or no readable capture)"
+            .to_string()
     };
     let summary = clip(&summary, 200);
     let exit_code = if !measured {
@@ -238,12 +293,18 @@ pub fn run(input: &RunInput<'_>) -> Result<RunOutput, Error> {
     };
     let report = obj(vec![
         ("tool", Json::Str(TOOL_NAME.to_string())),
-        ("tool_version", Json::Str(env!("CARGO_PKG_VERSION").to_string())),
+        (
+            "tool_version",
+            Json::Str(env!("CARGO_PKG_VERSION").to_string()),
+        ),
         ("date", Json::Str(input.date.clone())),
         ("inputs", Json::Arr(inputs)),
         ("config_sha256", Json::Str(config_sha)),
         ("verdict", Json::Str(verdict.to_string())),
-        ("findings", Json::Arr(findings.iter().map(Finding::to_json).collect())),
+        (
+            "findings",
+            Json::Arr(findings.iter().map(Finding::to_json).collect()),
+        ),
         ("summary", Json::Str(summary.clone())),
     ]);
     let mut text = String::new();
@@ -261,12 +322,27 @@ pub fn run(input: &RunInput<'_>) -> Result<RunOutput, Error> {
             );
         }
         None => {
-            let _ = writeln!(text, "index limits are missing from the limits file; no clarity index");
+            let _ = writeln!(
+                text,
+                "index limits are missing from the limits file; no clarity index"
+            );
         }
     }
     let _ = writeln!(text, "{SCOPE_NOTE}");
     for f in findings.iter().take(50) {
-        let _ = writeln!(text, "[{}] {}: {}", f.severity, f.rule, clip(&f.subject, 120));
+        let _ = writeln!(
+            text,
+            "[{}] {}: {}",
+            f.severity,
+            f.rule,
+            clip(&f.subject, 120)
+        );
     }
-    Ok(RunOutput { report, legibility, images, text, exit_code })
+    Ok(RunOutput {
+        report,
+        legibility,
+        images,
+        text,
+        exit_code,
+    })
 }

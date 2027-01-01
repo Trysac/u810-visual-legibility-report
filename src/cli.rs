@@ -57,7 +57,8 @@ fn parse_args(a: &[String]) -> Result<Args, Error> {
 }
 
 fn file_name(p: &Path) -> String {
-    p.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    p.file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }
 
 fn read_file(p: &Path) -> Result<Vec<u8>, Error> {
@@ -115,11 +116,17 @@ fn execute(args: &[String], now: u64, out: &mut dyn Write) -> Result<i32, Error>
         }
         None => None,
     };
-    let base = zones_path.parent().map(Path::to_path_buf).unwrap_or_default();
+    let base = zones_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
     let read_aux = move |rel: &str| -> Result<Vec<u8>, Error> {
         let p = Path::new(rel);
         if p.is_absolute() || p.components().any(|c| !matches!(c, Component::Normal(_))) {
-            return Err(Error::new("bad-path", "mask paths must be relative and stay inside the folder"));
+            return Err(Error::new(
+                "bad-path",
+                "mask paths must be relative and stay inside the folder",
+            ));
         }
         read_file(&base.join(p))
     };
@@ -133,8 +140,14 @@ fn execute(args: &[String], now: u64, out: &mut dyn Write) -> Result<i32, Error>
         date: iso_date(now),
     })?;
     let mut files: Vec<(String, Vec<u8>)> = vec![
-        ("report.json".to_string(), res.report.to_string().into_bytes()),
-        ("legibility.json".to_string(), res.legibility.to_string().into_bytes()),
+        (
+            "report.json".to_string(),
+            res.report.to_string().into_bytes(),
+        ),
+        (
+            "legibility.json".to_string(),
+            res.legibility.to_string().into_bytes(),
+        ),
     ];
     files.extend(res.images.iter().cloned());
     let outdir = PathBuf::from(&a.out);

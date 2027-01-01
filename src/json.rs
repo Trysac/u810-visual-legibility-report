@@ -360,7 +360,10 @@ impl Parser<'_> {
         if !matches!(self.peek(), Some(b'-' | b'0'..=b'9')) {
             return self.err("unexpected character");
         }
-        while matches!(self.peek(), Some(b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E')) {
+        while matches!(
+            self.peek(),
+            Some(b'0'..=b'9' | b'+' | b'-' | b'.' | b'e' | b'E')
+        ) {
             self.i += 1;
         }
         let text = std::str::from_utf8(&self.s[start..self.i]).unwrap_or("");

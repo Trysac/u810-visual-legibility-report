@@ -56,7 +56,11 @@ fn findings(out: &RunOutput) -> Vec<(String, String, String)> {
 }
 
 fn verdict(out: &RunOutput) -> String {
-    out.report.get("verdict").and_then(Json::as_str).unwrap().to_string()
+    out.report
+        .get("verdict")
+        .and_then(Json::as_str)
+        .unwrap()
+        .to_string()
 }
 
 fn scene(level: usize) -> Vec<u8> {
@@ -77,7 +81,11 @@ fn scene(level: usize) -> Vec<u8> {
         }
         let on_a = (16..32).contains(&y) && x < 8;
         let on_b = (16..32).contains(&y) && (32..48).contains(&x) && x - 32 >= t;
-        if on_a || on_b { [col, col, col] } else { [32, 32, 32] }
+        if on_a || on_b {
+            [col, col, col]
+        } else {
+            [32, 32, 32]
+        }
     })
 }
 
@@ -118,8 +126,24 @@ fn json_round_trip_and_errors() {
     assert_eq!(Json::parse(&v.to_string()).unwrap(), v);
     assert_eq!(v.get("b"), Some(&Json::Obj(vec![])));
     let deep = format!("{}{}", "[".repeat(40), "]".repeat(40));
-    for bad in ["", "{", "[1,]", "{\"a\"}", "1 2", "\"abc", "nul", "\"\\x\"", "+1", "\"\\u12\"", deep.as_str()] {
-        assert_eq!(Json::parse(bad).unwrap_err().code(), "invalid-json", "{bad:?}");
+    for bad in [
+        "",
+        "{",
+        "[1,]",
+        "{\"a\"}",
+        "1 2",
+        "\"abc",
+        "nul",
+        "\"\\x\"",
+        "+1",
+        "\"\\u12\"",
+        deep.as_str(),
+    ] {
+        assert_eq!(
+            Json::parse(bad).unwrap_err().code(),
+            "invalid-json",
+            "{bad:?}"
+        );
     }
     assert_eq!(Json::Num(3.0).as_u32(), Some(3));
     assert_eq!(Json::Num(-1.0).as_u32(), None);
@@ -149,7 +173,12 @@ fn png_filters_and_colour_types() {
     let v: Vec<u8> = decode(&grey).unwrap().rgb.chunks(3).map(|c| c[0]).collect();
     assert_eq!(v, vec![10, 20, 10, 20, 11, 21]);
     let sub_up = encode_raw(2, 2, 0, None, &[1, 10, 5, 2, 1, 1]).unwrap();
-    let v: Vec<u8> = decode(&sub_up).unwrap().rgb.chunks(3).map(|c| c[0]).collect();
+    let v: Vec<u8> = decode(&sub_up)
+        .unwrap()
+        .rgb
+        .chunks(3)
+        .map(|c| c[0])
+        .collect();
     assert_eq!(v, vec![10, 15, 11, 16]);
     let pal = [255u8, 0, 0, 0, 0, 255];
     let p = encode_raw(2, 1, 3, Some(&pal), &[0, 0, 1]).unwrap();
@@ -188,7 +217,10 @@ fn iso_dates() {
 fn limits_errors_and_missing() {
     let (l, f) = read_limits(&Json::parse("{}").unwrap()).unwrap();
     assert!(l.index_cfg().is_none());
-    assert!(f.iter().all(|x| x.rule() == "no-limit" && x.severity() == "error"));
+    assert!(
+        f.iter()
+            .all(|x| x.rule() == "no-limit" && x.severity() == "error")
+    );
     for bad in [
         "[]",
         r#"{"min_text_contrast":"x"}"#,
@@ -196,7 +228,11 @@ fn limits_errors_and_missing() {
         r#"{"index":{"formula":"other"}}"#,
         r#"{"index":{"formula":"weighted_sum","weights":{"contrast":1,"silhouette":1,"path":1},"contrast_full":1,"silhouette_full":1}}"#,
     ] {
-        assert_eq!(read_limits(&Json::parse(bad).unwrap()).unwrap_err().code(), "invalid-limits", "{bad}");
+        assert_eq!(
+            read_limits(&Json::parse(bad).unwrap()).unwrap_err().code(),
+            "invalid-limits",
+            "{bad}"
+        );
     }
 }
 
@@ -215,7 +251,13 @@ fn regions_errors_and_masks() {
     ] {
         assert!(parse_regions(bad, &none).is_err(), "{bad}");
     }
-    let mask = encode(4, 4, 1, &[255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]).unwrap();
+    let mask = encode(
+        4,
+        4,
+        1,
+        &[255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    )
+    .unwrap();
     let read = move |_: &str| Ok(mask.clone());
     let zones = r#"{"regions":[{"kind":"unit","name":"m","mask":"m.png"}]}"#;
     let regs = parse_regions(zones, &read).unwrap();
@@ -240,8 +282,18 @@ fn outputs_images_and_advisory_verdict() {
     let summary = out.report.get("summary").and_then(Json::as_str).unwrap();
     assert!(summary.contains("same game only") && summary.len() <= 200 && !summary.contains('\n'));
     let leg = &out.legibility;
-    assert!(leg.get("source_url").and_then(Json::as_str).unwrap().starts_with("https://"));
-    assert!(leg.get("method").and_then(Json::as_str).unwrap().contains("Machado"));
+    assert!(
+        leg.get("source_url")
+            .and_then(Json::as_str)
+            .unwrap()
+            .starts_with("https://")
+    );
+    assert!(
+        leg.get("method")
+            .and_then(Json::as_str)
+            .unwrap()
+            .contains("Machado")
+    );
     let cap = &leg.get("captures").and_then(Json::as_arr).unwrap()[0];
     let blind = cap.get("colour_blind").unwrap();
     for s in ["protanopia", "deuteranopia", "tritanopia"] {
@@ -249,42 +301,86 @@ fn outputs_images_and_advisory_verdict() {
     }
     let idx = cap.get("clarity_index").and_then(Json::as_f64).unwrap();
     assert!((0.0..=100.0).contains(&idx));
-    assert!(leg.get("index_formula").is_some() && leg.get("index_weights").unwrap().get("contrast").is_some());
+    assert!(
+        leg.get("index_formula").is_some()
+            && leg.get("index_weights").unwrap().get("contrast").is_some()
+    );
     assert!(out.text.contains("weights"));
     assert_eq!(leg.get("local_set_pairs"), Some(&Json::Null));
 }
 
 #[test]
 fn silhouette_close_and_floor_match() {
-    let img = png_of(32, 16, |_, y| if y < 8 { [255, 255, 255] } else { [32, 32, 32] });
-    let img2 = png_of(32, 16, |x, y| if y < 8 && (x < 8 || x >= 16) { [255, 255, 255] } else { [32, 32, 32] });
+    let img = png_of(
+        32,
+        16,
+        |_, y| if y < 8 { [255, 255, 255] } else { [32, 32, 32] },
+    );
+    let img2 = png_of(32, 16, |x, y| {
+        if y < 8 && (x < 8 || x >= 16) {
+            [255, 255, 255]
+        } else {
+            [32, 32, 32]
+        }
+    });
     let zones = r#"{"regions":[{"kind":"unit","name":"alpha","rect":[0,0,8,8]},{"kind":"unit","name":"beta","rect":[16,0,8,8]},{"kind":"background","name":"bg","rect":[0,8,32,8]}]}"#;
     for i in [img, img2] {
         let out = run_with(vec![("s.png".into(), i)], zones, LIMITS);
         let f = findings(&out);
         let hit = f.iter().find(|x| x.0 == "silhouette-close").unwrap();
-        assert!(hit.1.contains("alpha") && hit.1.contains("beta") && hit.2.contains("min_silhouette_difference"));
+        assert!(
+            hit.1.contains("alpha")
+                && hit.1.contains("beta")
+                && hit.2.contains("min_silhouette_difference")
+        );
     }
     let ghost = png_of(16, 16, |_, _| [100, 100, 100]);
     let zones = r#"{"regions":[{"kind":"unit","name":"ghost","rect":[0,0,8,8]},{"kind":"background","name":"bg","rect":[8,8,8,8]}]}"#;
     let out = run_with(vec![("g.png".into(), ghost)], zones, LIMITS);
-    assert!(findings(&out).iter().any(|x| x.0 == "unit-floor-match" && x.1.contains("ghost")));
+    assert!(
+        findings(&out)
+            .iter()
+            .any(|x| x.0 == "unit-floor-match" && x.1.contains("ghost"))
+    );
 }
 
 #[test]
 fn text_contrast_uses_real_background() {
-    let low = png_of(40, 20, |x, y| if (5..15).contains(&x) && y == 10 { [110, 110, 110] } else { [100, 100, 100] });
-    let high = png_of(40, 20, |x, y| if (5..15).contains(&x) && y == 10 { [255, 255, 255] } else { [0, 0, 0] });
+    let low = png_of(40, 20, |x, y| {
+        if (5..15).contains(&x) && y == 10 {
+            [110, 110, 110]
+        } else {
+            [100, 100, 100]
+        }
+    });
+    let high = png_of(40, 20, |x, y| {
+        if (5..15).contains(&x) && y == 10 {
+            [255, 255, 255]
+        } else {
+            [0, 0, 0]
+        }
+    });
     let flat = png_of(40, 20, |_, _| [9, 9, 9]);
     let zones = r#"{"regions":[{"kind":"interface","name":"label","rect":[0,0,40,20]}]}"#;
     let out = run_with(vec![("low.png".into(), low)], zones, LIMITS);
-    assert!(findings(&out).iter().any(|x| x.0 == "low-contrast" && x.1.contains("label")));
+    assert!(
+        findings(&out)
+            .iter()
+            .any(|x| x.0 == "low-contrast" && x.1.contains("label"))
+    );
     let out = run_with(vec![("hi.png".into(), high)], zones, LIMITS);
     assert!(!findings(&out).iter().any(|x| x.0 == "low-contrast"));
     let out = run_with(vec![("flat.png".into(), flat)], zones, LIMITS);
     assert!(findings(&out).iter().any(|x| x.0 == "text-not-measured"));
-    let cap = &out.legibility.get("captures").and_then(Json::as_arr).unwrap()[0];
-    assert_eq!(cap.get("text_contrast").unwrap().get("label"), Some(&Json::Null));
+    let cap = &out
+        .legibility
+        .get("captures")
+        .and_then(Json::as_arr)
+        .unwrap()[0];
+    assert_eq!(
+        cap.get("text_contrast").unwrap().get("label"),
+        Some(&Json::Null)
+    );
 }
 
 #[test]
@@ -293,7 +389,11 @@ fn missing_limits_are_no_limit_errors() {
     assert!(findings(&out).iter().any(|x| x.0 == "no-limit"));
     assert_eq!(out.exit_code, 1);
     assert_eq!(verdict(&out), "advisory");
-    let cap = &out.legibility.get("captures").and_then(Json::as_arr).unwrap()[0];
+    let cap = &out
+        .legibility
+        .get("captures")
+        .and_then(Json::as_arr)
+        .unwrap()[0];
     assert_eq!(cap.get("clarity_index"), Some(&Json::Null));
 }
 
@@ -301,13 +401,25 @@ fn missing_limits_are_no_limit_errors() {
 fn not_measured_cases() {
     let out = run_with(vec![], SCENE_ZONES, LIMITS);
     assert_eq!((verdict(&out).as_str(), out.exit_code), ("not_measured", 3));
-    let out = run_with(vec![("scene.png".into(), scene(0))], r#"{"regions":[]}"#, LIMITS);
+    let out = run_with(
+        vec![("scene.png".into(), scene(0))],
+        r#"{"regions":[]}"#,
+        LIMITS,
+    );
     assert_eq!((verdict(&out).as_str(), out.exit_code), ("not_measured", 3));
     let jpeg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0, 0];
     let out = run_with(vec![("shot.jpg".into(), jpeg)], SCENE_ZONES, LIMITS);
     assert_eq!((verdict(&out).as_str(), out.exit_code), ("not_measured", 3));
-    assert!(findings(&out).iter().any(|x| x.0 == "jpeg-input" && x.1 == "shot.jpg"));
-    let out = run_with(vec![("junk.png".into(), vec![1, 2, 3])], SCENE_ZONES, LIMITS);
+    assert!(
+        findings(&out)
+            .iter()
+            .any(|x| x.0 == "jpeg-input" && x.1 == "shot.jpg")
+    );
+    let out = run_with(
+        vec![("junk.png".into(), vec![1, 2, 3])],
+        SCENE_ZONES,
+        LIMITS,
+    );
     assert!(findings(&out).iter().any(|x| x.0 == "unreadable-input"));
     assert_eq!(out.exit_code, 3);
 }
@@ -315,8 +427,17 @@ fn not_measured_cases() {
 #[test]
 fn configuration_errors() {
     let caps = || vec![("scene.png".to_string(), scene(0))];
-    assert_eq!(try_run(caps(), SCENE_ZONES, "nope", None).err().unwrap().code(), "invalid-json");
-    assert_eq!(try_run(caps(), "{}", LIMITS, None).err().unwrap().code(), "invalid-regions");
+    assert_eq!(
+        try_run(caps(), SCENE_ZONES, "nope", None)
+            .err()
+            .unwrap()
+            .code(),
+        "invalid-json"
+    );
+    assert_eq!(
+        try_run(caps(), "{}", LIMITS, None).err().unwrap().code(),
+        "invalid-regions"
+    );
     let mask = encode(4, 4, 1, &[0u8; 16]).unwrap();
     let read = move |_: &str| Ok(mask.clone());
     let zones = r#"{"regions":[{"kind":"unit","name":"m","mask":"m.png"}]}"#;
@@ -333,7 +454,11 @@ fn configuration_errors() {
 }
 
 fn clarity(out: &RunOutput, i: usize) -> f64 {
-    let caps = out.legibility.get("captures").and_then(Json::as_arr).unwrap();
+    let caps = out
+        .legibility
+        .get("captures")
+        .and_then(Json::as_arr)
+        .unwrap();
     caps[i].get("clarity_index").and_then(Json::as_f64).unwrap()
 }
 
@@ -369,19 +494,50 @@ fn local_set_counts_agreeing_pairs() {
     assert_eq!(pairs.get("agreeing").and_then(Json::as_f64), Some(45.0));
     assert_eq!(pairs.get("total").and_then(Json::as_f64), Some(45.0));
     let wrong = r#"{"order":["missing.png"]}"#.to_string();
-    let e = try_run(vec![("scene.png".into(), scene(0))], SCENE_ZONES, LIMITS, Some((caps.clone(), wrong)));
+    let e = try_run(
+        vec![("scene.png".into(), scene(0))],
+        SCENE_ZONES,
+        LIMITS,
+        Some((caps.clone(), wrong)),
+    );
     assert_eq!(e.err().unwrap().code(), "local-set");
-    let e = try_run(vec![("scene.png".into(), scene(0))], SCENE_ZONES, LIMITS, Some((caps, "{}".into())));
+    let e = try_run(
+        vec![("scene.png".into(), scene(0))],
+        SCENE_ZONES,
+        LIMITS,
+        Some((caps, "{}".into())),
+    );
     assert_eq!(e.err().unwrap().code(), "local-set");
 }
 
 fn check_c5(r: &Json) {
-    let Json::Obj(items) = r else { panic!("report must be an object") };
+    let Json::Obj(items) = r else {
+        panic!("report must be an object")
+    };
     let keys: Vec<&str> = items.iter().map(|(k, _)| k.as_str()).collect();
-    assert_eq!(keys, ["tool", "tool_version", "date", "inputs", "config_sha256", "verdict", "findings", "summary"]);
-    let hex = |s: &str| s.len() == 64 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    assert_eq!(
+        keys,
+        [
+            "tool",
+            "tool_version",
+            "date",
+            "inputs",
+            "config_sha256",
+            "verdict",
+            "findings",
+            "summary"
+        ]
+    );
+    let hex = |s: &str| {
+        s.len() == 64
+            && s.bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    };
     assert!(hex(r.get("config_sha256").and_then(Json::as_str).unwrap()));
-    assert!(["pass", "fail", "advisory", "not_measured"].contains(&r.get("verdict").and_then(Json::as_str).unwrap()));
+    assert!(
+        ["pass", "fail", "advisory", "not_measured"]
+            .contains(&r.get("verdict").and_then(Json::as_str).unwrap())
+    );
     let date = r.get("date").and_then(Json::as_str).unwrap();
     assert!(date.len() == 20 && date.ends_with('Z'));
     for i in r.get("inputs").and_then(Json::as_arr).unwrap() {
@@ -390,9 +546,14 @@ fn check_c5(r: &Json) {
         assert!(hex(i.get("sha256").and_then(Json::as_str).unwrap()));
     }
     for f in r.get("findings").and_then(Json::as_arr).unwrap() {
-        let Json::Obj(fi) = f else { panic!("finding must be an object") };
+        let Json::Obj(fi) = f else {
+            panic!("finding must be an object")
+        };
         assert_eq!(fi.len(), 6);
-        assert!(["info", "warning", "error"].contains(&f.get("severity").and_then(Json::as_str).unwrap()));
+        assert!(
+            ["info", "warning", "error"]
+                .contains(&f.get("severity").and_then(Json::as_str).unwrap())
+        );
         for k in ["rule", "subject", "message"] {
             let s = f.get(k).and_then(Json::as_str).unwrap();
             assert!(!s.is_empty() && s.chars().count() <= 300);
@@ -407,13 +568,23 @@ fn check_c5(r: &Json) {
 
 #[test]
 fn reports_follow_the_c5_schema() {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/docs/schemas/c5-tool-report.v1.schema.json");
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/docs/schemas/c5-tool-report.v1.schema.json"
+    );
     let schema = Json::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(schema.get("additionalProperties"), Some(&Json::Bool(false)));
-    assert_eq!(schema.get("required").and_then(Json::as_arr).unwrap().len(), 8);
+    assert_eq!(
+        schema.get("required").and_then(Json::as_arr).unwrap().len(),
+        8
+    );
     let a = run_with(vec![("scene.png".into(), scene(3))], SCENE_ZONES, LIMITS);
     let b = run_with(vec![], SCENE_ZONES, "{}");
-    let c = run_with(vec![("x.jpg".into(), vec![0xFF, 0xD8, 0xFF])], SCENE_ZONES, LIMITS);
+    let c = run_with(
+        vec![("x.jpg".into(), vec![0xFF, 0xD8, 0xFF])],
+        SCENE_ZONES,
+        LIMITS,
+    );
     for out in [a, b, c] {
         check_c5(&out.report);
         assert!(!out.report.to_string().contains("/tmp"));
@@ -421,12 +592,23 @@ fn reports_follow_the_c5_schema() {
 }
 
 fn props_image(colors: &[[u8; 3]]) -> Vec<u8> {
-    png_of(40, 16, |x, y| if y < 8 { colors[(x / 8).min(colors.len() - 1)] } else { [30, 30, 30] })
+    png_of(40, 16, |x, y| {
+        if y < 8 {
+            colors[(x / 8).min(colors.len() - 1)]
+        } else {
+            [30, 30, 30]
+        }
+    })
 }
 
 fn props_zones(n: usize, reversed: bool) -> String {
     let mut v: Vec<String> = (0..n)
-        .map(|i| format!(r#"{{"kind":"unit","name":"u{i}","rect":[{},0,8,8]}}"#, i * 8))
+        .map(|i| {
+            format!(
+                r#"{{"kind":"unit","name":"u{i}","rect":[{},0,8,8]}}"#,
+                i * 8
+            )
+        })
         .collect();
     v.push(r#"{"kind":"background","name":"bg","rect":[0,8,40,8]}"#.to_string());
     v.push(r#"{"kind":"path","name":"p","rect":[0,8,40,4]}"#.to_string());

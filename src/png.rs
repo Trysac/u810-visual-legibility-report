@@ -33,7 +33,10 @@ struct Bits<'a> {
 impl Bits<'_> {
     fn take(&mut self, n: u32) -> Result<u32, Error> {
         while self.cnt < n {
-            let b = *self.d.get(self.pos).ok_or_else(|| bad("truncated deflate data"))?;
+            let b = *self
+                .d
+                .get(self.pos)
+                .ok_or_else(|| bad("truncated deflate data"))?;
             self.pos += 1;
             self.buf |= u32::from(b) << self.cnt;
             self.cnt += 8;
@@ -163,7 +166,9 @@ fn dynamic(b: &mut Bits<'_>) -> Result<(Huff, Huff), Error> {
         let (val, rep) = match sym {
             0..=15 => (u8::try_from(sym).unwrap_or(0), 1),
             16 => {
-                let prev = *lengths.last().ok_or_else(|| bad("repeat without a length"))?;
+                let prev = *lengths
+                    .last()
+                    .ok_or_else(|| bad("repeat without a length"))?;
                 (prev, 3 + usize::try_from(b.take(2)?).unwrap_or(0))
             }
             17 => (0, 3 + usize::try_from(b.take(3)?).unwrap_or(0)),
@@ -201,14 +206,18 @@ pub fn zlib_inflate(data: &[u8], max: usize) -> Result<Vec<u8>, Error> {
             0 => {
                 b.buf = 0;
                 b.cnt = 0;
-                let h = b.d.get(b.pos..b.pos + 4).ok_or_else(|| bad("truncated block"))?;
+                let h =
+                    b.d.get(b.pos..b.pos + 4)
+                        .ok_or_else(|| bad("truncated block"))?;
                 let len = usize::from(u16::from_le_bytes([h[0], h[1]]));
                 let nlen = u16::from_le_bytes([h[2], h[3]]);
                 if u16::try_from(len).unwrap_or(0) != !nlen {
                     return Err(bad("stored block length mismatch"));
                 }
                 b.pos += 4;
-                let body = b.d.get(b.pos..b.pos + len).ok_or_else(|| bad("truncated block"))?;
+                let body =
+                    b.d.get(b.pos..b.pos + len)
+                        .ok_or_else(|| bad("truncated block"))?;
                 out.extend_from_slice(body);
                 b.pos += len;
                 if out.len() > max {
@@ -219,7 +228,13 @@ pub fn zlib_inflate(data: &[u8], max: usize) -> Result<Vec<u8>, Error> {
                 let mut l = [8u8; 288];
                 l[144..256].fill(9);
                 l[256..280].fill(7);
-                codes(&mut b, &Huff::new(&l), &Huff::new(&[5u8; 30]), &mut out, max)?;
+                codes(
+                    &mut b,
+                    &Huff::new(&l),
+                    &Huff::new(&[5u8; 30]),
+                    &mut out,
+                    max,
+                )?;
             }
             2 => {
                 let (lit, dist) = dynamic(&mut b)?;
@@ -295,7 +310,12 @@ pub fn decode(bytes: &[u8]) -> Result<Image, Error> {
         return Err(Error::new("too-large", "image size is zero or too large"));
     }
     let (depth, ct, interlace) = (h[8], h[9], h[12]);
-    let unsupported = || Error::new("unsupported-png", "only 8-bit non-interlaced PNG is supported");
+    let unsupported = || {
+        Error::new(
+            "unsupported-png",
+            "only 8-bit non-interlaced PNG is supported",
+        )
+    };
     if depth != 8 || interlace != 0 || h[10] != 0 || h[11] != 0 {
         return Err(unsupported());
     }
@@ -342,7 +362,9 @@ pub fn decode(bytes: &[u8]) -> Result<Image, Error> {
             3 => {
                 for i in &cur {
                     let s = 3 * usize::from(*i);
-                    let p = plte.get(s..s + 3).ok_or_else(|| bad("palette index out of range"))?;
+                    let p = plte
+                        .get(s..s + 3)
+                        .ok_or_else(|| bad("palette index out of range"))?;
                     rgb.extend_from_slice(p);
                 }
             }
@@ -367,7 +389,11 @@ fn crc32(data: &[u8]) -> u32 {
     for (n, t) in table.iter_mut().enumerate() {
         let mut c = u32::try_from(n).unwrap_or(0);
         for _ in 0..8 {
-            c = if c & 1 == 1 { 0xedb8_8320 ^ (c >> 1) } else { c >> 1 };
+            c = if c & 1 == 1 {
+                0xedb8_8320 ^ (c >> 1)
+            } else {
+                c >> 1
+            };
         }
         *t = c;
     }
@@ -409,7 +435,8 @@ pub fn encode_raw(
     palette: Option<&[u8]>,
     raw: &[u8],
 ) -> Result<Vec<u8>, Error> {
-    let dim = |v: usize| u32::try_from(v).map_err(|_| Error::new("too-large", "dimension too large"));
+    let dim =
+        |v: usize| u32::try_from(v).map_err(|_| Error::new("too-large", "dimension too large"));
     let mut ihdr = Vec::new();
     ihdr.extend_from_slice(&dim(width)?.to_be_bytes());
     ihdr.extend_from_slice(&dim(height)?.to_be_bytes());

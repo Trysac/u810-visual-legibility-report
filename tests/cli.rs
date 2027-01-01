@@ -15,7 +15,10 @@ fn fresh(name: &str) -> PathBuf {
 }
 
 fn legibility(args: &[&str]) -> (i32, String, String) {
-    let o = Command::new(env!("CARGO_BIN_EXE_legibility")).args(args).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_legibility"))
+        .args(args)
+        .output()
+        .unwrap();
     (
         o.status.code().unwrap(),
         String::from_utf8_lossy(&o.stdout).into_owned(),
@@ -43,12 +46,26 @@ fn report_command_end_to_end() {
     std::fs::write(d.join("zones.json"), ZONES).unwrap();
     std::fs::write(d.join("limits.json"), LIMITS).unwrap();
     let out = d.join("out");
-    let args = ["report", s(&caps), "--regions", s(&d.join("zones.json")), "--limits", s(&d.join("limits.json")), "--out", s(&out)];
+    let args = [
+        "report",
+        s(&caps),
+        "--regions",
+        s(&d.join("zones.json")),
+        "--limits",
+        s(&d.join("limits.json")),
+        "--out",
+        s(&out),
+    ];
     let (code, stdout, _) = legibility(&args);
     assert_eq!(code, 0, "{stdout}");
     assert!(stdout.contains("advisory") && stdout.contains("weights"));
     assert!(!stdout.contains(s(&d)));
-    for f in ["report.json", "legibility.json", "shot/greyscale.png", "shot/confusing_zones.png"] {
+    for f in [
+        "report.json",
+        "legibility.json",
+        "shot/greyscale.png",
+        "shot/confusing_zones.png",
+    ] {
         assert!(out.join(f).exists(), "{f}");
     }
     let report = std::fs::read_to_string(out.join("report.json")).unwrap();
@@ -62,7 +79,16 @@ fn report_command_end_to_end() {
     let empty = d.join("empty");
     std::fs::create_dir_all(&empty).unwrap();
     let out2 = d.join("out2");
-    let none = ["report", s(&empty), "--regions", s(&d.join("zones.json")), "--limits", s(&d.join("limits.json")), "--out", s(&out2)];
+    let none = [
+        "report",
+        s(&empty),
+        "--regions",
+        s(&d.join("zones.json")),
+        "--limits",
+        s(&d.join("limits.json")),
+        "--out",
+        s(&out2),
+    ];
     assert_eq!(legibility(&none).0, 3);
     let _ = std::fs::remove_dir_all(&d);
 }
@@ -72,8 +98,18 @@ fn usage_errors_exit_two() {
     assert_eq!(legibility(&[]).0, 2);
     assert_eq!(legibility(&["report"]).0, 2);
     assert_eq!(legibility(&["report", "x", "--bogus"]).0, 2);
-    assert_eq!(legibility(&["report", "x", "y", "--regions", "z", "--out", "o"]).0, 2);
-    let (code, _, err) = legibility(&["report", "/nonexistent-dir", "--regions", "z.json", "--out", "o"]);
+    assert_eq!(
+        legibility(&["report", "x", "y", "--regions", "z", "--out", "o"]).0,
+        2
+    );
+    let (code, _, err) = legibility(&[
+        "report",
+        "/nonexistent-dir",
+        "--regions",
+        "z.json",
+        "--out",
+        "o",
+    ]);
     assert_eq!(code, 2);
     assert!(err.contains("usage:"));
 }

@@ -6,7 +6,8 @@ use crate::png::{self, Image};
 use std::collections::HashSet;
 
 /// Method used for the colour-blind simulation.
-pub const CVD_METHOD: &str = "Machado, Oliveira and Fernandes (2009), severity 1.0, matrices applied to linear-light RGB";
+pub const CVD_METHOD: &str =
+    "Machado, Oliveira and Fernandes (2009), severity 1.0, matrices applied to linear-light RGB";
 /// Source of the colour-blind simulation method.
 pub const CVD_SOURCE_URL: &str =
     "https://www.inf.ufrgs.br/~oliveira/pubs_files/CVD_Simulation/CVD_Simulation.html";
@@ -202,7 +203,11 @@ impl Finding {
 
     pub(crate) fn to_json(&self) -> Json {
         let text = |s: &str, fallback: &str| {
-            if s.is_empty() { fallback.to_string() } else { clip(s, 300) }
+            if s.is_empty() {
+                fallback.to_string()
+            } else {
+                clip(s, 300)
+            }
         };
         obj(vec![
             ("rule", Json::Str(clip(&self.rule, 120))),
@@ -321,13 +326,28 @@ pub fn read_limits(root: &Json) -> Result<(Limits, Vec<Finding>), Error> {
     let index = match (formula_ok, wc, ws, wp, cfull, sfull) {
         (true, Some(wc), Some(ws), Some(wp), Some(cfull), Some(sfull)) => {
             if cfull <= 1.0 || sfull <= 0.0 {
-                return Err(invalid("index.contrast_full must exceed 1 and silhouette_full must be positive"));
+                return Err(invalid(
+                    "index.contrast_full must exceed 1 and silhouette_full must be positive",
+                ));
             }
-            Some(IndexCfg { wc, ws, wp, cfull, sfull })
+            Some(IndexCfg {
+                wc,
+                ws,
+                wp,
+                cfull,
+                sfull,
+            })
         }
         _ => None,
     };
-    let limits = Limits { min_ub, min_text, min_sil, sil_size, floor, index };
+    let limits = Limits {
+        min_ub,
+        min_text,
+        min_sil,
+        sil_size,
+        floor,
+        index,
+    };
     Ok((limits, f))
 }
 
@@ -407,7 +427,10 @@ impl Region {
                 if *mw != w || *mh != h {
                     return Err(Error::new(
                         "mask-size",
-                        format!("mask of region {} does not match the capture size", clip(&self.name, 60)),
+                        format!(
+                            "mask of region {} does not match the capture size",
+                            clip(&self.name, 60)
+                        ),
                     ));
                 }
                 m.copy_from_slice(bits);
@@ -422,10 +445,15 @@ fn inv(m: &str) -> Error {
 }
 
 fn rect_shape(r: &Json) -> Result<Shape, Error> {
-    let a = r.as_arr().filter(|a| a.len() == 4).ok_or_else(|| inv("rect must be [x, y, width, height]"))?;
+    let a = r
+        .as_arr()
+        .filter(|a| a.len() == 4)
+        .ok_or_else(|| inv("rect must be [x, y, width, height]"))?;
     let mut v = [0usize; 4];
     for (slot, j) in v.iter_mut().zip(a) {
-        let n = j.as_u32().ok_or_else(|| inv("rect values must be non-negative integers"))?;
+        let n = j
+            .as_u32()
+            .ok_or_else(|| inv("rect values must be non-negative integers"))?;
         *slot = usize::try_from(n).unwrap_or(0);
     }
     if v[2] == 0 || v[3] == 0 {
@@ -474,7 +502,11 @@ pub fn parse_regions(
                     .chunks_exact(3)
                     .map(|c| u16::from(c[0]) + u16::from(c[1]) + u16::from(c[2]) > 381)
                     .collect();
-                Shape::Mask { w: img.width, h: img.height, bits }
+                Shape::Mask {
+                    w: img.width,
+                    h: img.height,
+                    bits,
+                }
             }
             _ => return Err(inv("exactly one of rect or mask is required")),
         };
@@ -557,12 +589,26 @@ fn contrasts(c: &Ctx<'_>, f: &mut Vec<Finding>) -> Contrasts {
         if let Some(bg) = c.bg {
             let r = ratio(u.mean, bg);
             ub.push((u.name.clone(), r));
-            below(f, "unit-low-contrast", &u.name, r, c.lim.min_ub, "of the unit against the background");
+            below(
+                f,
+                "unit-low-contrast",
+                &u.name,
+                r,
+                c.lim.min_ub,
+                "of the unit against the background",
+            );
         }
         if let Some(p) = c.path {
             let r = ratio(u.mean, p);
             up.push((u.name.clone(), r));
-            below(f, "unit-path-low-contrast", &u.name, r, c.lim.min_ub, "of the unit against the path");
+            below(
+                f,
+                "unit-path-low-contrast",
+                &u.name,
+                r,
+                c.lim.min_ub,
+                "of the unit against the path",
+            );
         }
         if let Some(fl) = c.lim.floor {
             let d = [c.bg, c.path]
@@ -623,7 +669,11 @@ fn silhouettes(c: &Ctx<'_>, f: &mut Vec<Finding>) -> Vec<(String, String, f64)> 
     let grids: Vec<Vec<bool>> = c.units.iter().map(|u| grid(c, u, n)).collect();
     for i in 0..grids.len() {
         for j in i + 1..grids.len() {
-            let diff = grids[i].iter().zip(&grids[j]).filter(|(a, b)| a != b).count();
+            let diff = grids[i]
+                .iter()
+                .zip(&grids[j])
+                .filter(|(a, b)| a != b)
+                .count();
             let d = count(diff) / count(n * n);
             let (a, b) = (&c.units[i].name, &c.units[j].name);
             if let Some(m) = c.lim.min_sil
@@ -698,12 +748,7 @@ fn text_contrast(c: &Ctx<'_>, mask: &[bool]) -> Option<f64> {
     Some(ratio_lum(ts / count(tn), ybg))
 }
 
-fn texts(
-    c: &Ctx<'_>,
-    regions: &[Region],
-    cov: &[Vec<bool>],
-    f: &mut Vec<Finding>,
-) -> Json {
+fn texts(c: &Ctx<'_>, regions: &[Region], cov: &[Vec<bool>], f: &mut Vec<Finding>) -> Json {
     let mut list: Vec<(&Region, &Vec<bool>)> = regions
         .iter()
         .zip(cov)
@@ -714,7 +759,14 @@ fn texts(
     for (r, m) in list {
         let t = text_contrast(c, m);
         match t {
-            Some(v) => below(f, "low-contrast", &r.name, v, c.lim.min_text, "of the text against its real background"),
+            Some(v) => below(
+                f,
+                "low-contrast",
+                &r.name,
+                v,
+                c.lim.min_text,
+                "of the text against its real background",
+            ),
             None => f.push(Finding::new(
                 "text-not-measured",
                 "info",
@@ -757,7 +809,12 @@ fn cvd(c: &Ctx<'_>, f: &mut Vec<Finding>) -> Json {
 }
 
 fn cleanliness(px: &[Rgb], mask: &[bool]) -> Option<f64> {
-    let ys: Vec<f64> = px.iter().zip(mask).filter(|(_, m)| **m).map(|(p, _)| lum(*p)).collect();
+    let ys: Vec<f64> = px
+        .iter()
+        .zip(mask)
+        .filter(|(_, m)| **m)
+        .map(|(p, _)| lum(*p))
+        .collect();
     if ys.len() < 2 {
         return None;
     }
@@ -784,12 +841,15 @@ fn compute_index(
         .map(|(_, r)| ((r - 1.0) / (ix.cfull - 1.0)).clamp(0.0, 1.0))
         .sum::<f64>()
         / count(con.ub.len());
-    let sm = (pairs.iter().map(|p| p.2).sum::<f64>() / count(pairs.len()) / ix.sfull).clamp(0.0, 1.0);
+    let sm =
+        (pairs.iter().map(|p| p.2).sum::<f64>() / count(pairs.len()) / ix.sfull).clamp(0.0, 1.0);
     let total = ix.wc + ix.ws + ix.wp;
     if total <= 0.0 {
         return None;
     }
-    Some(r2((100.0 * (ix.wc * cm + ix.ws * sm + ix.wp * cl) / total).clamp(0.0, 100.0)))
+    Some(r2(
+        (100.0 * (ix.wc * cm + ix.ws * sm + ix.wp * cl) / total).clamp(0.0, 100.0)
+    ))
 }
 
 fn named(v: &[(String, f64)]) -> Json {
@@ -802,7 +862,10 @@ fn zones_map(c: &Ctx<'_>) -> Vec<u8> {
         for (i, m) in u.mask.iter().enumerate() {
             if *m {
                 let confusing = c.lim.floor.is_some_and(|fl| {
-                    [c.bg, c.path].iter().flatten().any(|x| dist(c.px[i], *x) < fl)
+                    [c.bg, c.path]
+                        .iter()
+                        .flatten()
+                        .any(|x| dist(c.px[i], *x) < fl)
                 });
                 let v = if confusing { 255 } else { 96 };
                 z[i] = z[i].max(v);
@@ -819,11 +882,19 @@ fn zones_map(c: &Ctx<'_>) -> Vec<u8> {
 /// Returns `mask-size` when a mask region does not match the capture size.
 pub fn analyze(img: &Image, regions: &[Region], lim: &Limits) -> Result<Analysis, Error> {
     let (w, h) = (img.width, img.height);
-    let table: Vec<f64> = (0..256u16).map(|i| srgb_to_linear(f64::from(i) / 255.0)).collect();
+    let table: Vec<f64> = (0..256u16)
+        .map(|i| srgb_to_linear(f64::from(i) / 255.0))
+        .collect();
     let px: Vec<Rgb> = img
         .rgb
         .chunks_exact(3)
-        .map(|c| [table[usize::from(c[0])], table[usize::from(c[1])], table[usize::from(c[2])]])
+        .map(|c| {
+            [
+                table[usize::from(c[0])],
+                table[usize::from(c[1])],
+                table[usize::from(c[2])],
+            ]
+        })
         .collect();
     let mut cov = Vec::new();
     for r in regions {
@@ -848,7 +919,11 @@ pub fn analyze(img: &Image, regions: &[Region], lim: &Limits) -> Result<Analysis
     for (r, c) in regions.iter().zip(&cov) {
         if r.kind == Kind::Unit {
             match mean(&px, c) {
-                Some(m) => units.push(Unit { name: r.name.clone(), mask: c.clone(), mean: m }),
+                Some(m) => units.push(Unit {
+                    name: r.name.clone(),
+                    mask: c.clone(),
+                    mean: m,
+                }),
                 None => findings.push(Finding::new(
                     "empty-region",
                     "warning",
@@ -861,7 +936,16 @@ pub fn analyze(img: &Image, regions: &[Region], lim: &Limits) -> Result<Analysis
         }
     }
     units.sort_by(|a, b| a.name.cmp(&b.name));
-    let ctx = Ctx { w, h, px, rgb: &img.rgb, lim, bg, path, units };
+    let ctx = Ctx {
+        w,
+        h,
+        px,
+        rgb: &img.rgb,
+        lim,
+        bg,
+        path,
+        units,
+    };
     let con = contrasts(&ctx, &mut findings);
     let pairs = silhouettes(&ctx, &mut findings);
     let text = texts(&ctx, regions, &cov, &mut findings);
@@ -906,5 +990,11 @@ pub fn analyze(img: &Image, regions: &[Region], lim: &Limits) -> Result<Analysis
         .map(|p| to_u8(linear_to_srgb(lum(*p).clamp(0.0, 1.0)) * 255.0))
         .collect();
     let zones = zones_map(&ctx);
-    Ok(Analysis { index, findings, detail, greyscale, zones })
+    Ok(Analysis {
+        index,
+        findings,
+        detail,
+        greyscale,
+        zones,
+    })
 }
