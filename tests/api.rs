@@ -470,14 +470,49 @@ fn ranked_set() -> (Vec<(String, Vec<u8>)>, String) {
 
 #[test]
 fn index_orders_ten_generated_images_as_ranking_json_says() {
-    let (caps, ranking) = ranked_set();
-    let order = Json::parse(&ranking).unwrap();
-    assert_eq!(order.get("order").and_then(Json::as_arr).unwrap().len(), 10);
-    let out = run_with(caps, SCENE_ZONES, LIMITS);
-    for i in 0..9 {
-        assert!(clarity(&out, i) > clarity(&out, i + 1), "level {i}");
+    // Shuffled names: the alphabetical order of the files is not the clarity order.
+    let name = |level: usize| format!("c{}.png", (level * 7 + 3) % 10);
+    let expected: Vec<String> = (0..10).map(name).collect();
+    let dir = std::env::temp_dir().join(format!("vlr-ranking-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (level, file) in expected.iter().enumerate() {
+        std::fs::write(dir.join(file), scene(level)).unwrap();
     }
-    assert!(clarity(&out, 0) <= 100.0 && clarity(&out, 9) >= 0.0);
+    std::fs::write(
+        dir.join("ranking.json"),
+        format!("{{\"order\":[\"{}\"]}}", expected.join("\",\"")),
+    )
+    .unwrap();
+
+    let ranking = std::fs::read_to_string(dir.join("ranking.json")).unwrap();
+    let order: Vec<String> = Json::parse(&ranking)
+        .unwrap()
+        .get("order")
+        .and_then(Json::as_arr)
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_string())
+        .collect();
+    let mut names = order.clone();
+    names.sort();
+    assert_ne!(names, order);
+    let caps: Vec<(String, Vec<u8>)> = names
+        .iter()
+        .map(|n| (n.clone(), std::fs::read(dir.join(n)).unwrap()))
+        .collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+
+    let out = run_with(caps, SCENE_ZONES, LIMITS);
+    let mut scored: Vec<(f64, String)> = names
+        .into_iter()
+        .enumerate()
+        .map(|(i, n)| (clarity(&out, i), n))
+        .collect();
+    assert!(scored.iter().all(|(c, _)| (0.0..=100.0).contains(c)));
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    assert!(scored.windows(2).all(|w| w[0].0 > w[1].0), "{scored:?}");
+    let measured: Vec<String> = scored.into_iter().map(|(_, n)| n).collect();
+    assert_eq!(measured, order);
 }
 
 #[test]
