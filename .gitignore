@@ -1,0 +1,17 @@
+# Build output
+/target/
+/scripts/check/target/
+
+# Coverage
+*.profraw
+*.profdata
+lcov.info
+coverage.*
+
+# Local environment
+.env
+.env.*
+!.env.example
+
+# Agent harness scratch files, rewritten while an agent works here (never committed)
+.claude/tmp/
