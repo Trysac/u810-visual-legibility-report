@@ -9,6 +9,7 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Add the results of the engine run of 2027-01-01 in `evidence/`, and state the tested level and engine in the README.
 - Add the `legibility report` command and library: WCAG 2 linear-light contrast, silhouette separation, Machado 2009 colour-blind simulation, text contrast, an advisory clarity index and a C5 tool-report.v1 report.
 - Initial project structure from the factory utility template.
 

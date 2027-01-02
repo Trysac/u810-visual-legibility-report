@@ -1,5 +1,7 @@
 # visual-legibility-report
 
+> **Level: L2.** Tested on 2027-01-01 on generated images, on Windows. Game captures classified by a person are still pending. Cases, results and limits: [evidence/2027-01-01](evidence/2027-01-01/README.md).
+
 Command-line report that measures contrast, silhouette separation, colour-blind and text legibility of game screenshots and gives each one an advisory clarity index. The index orders captures of the same game only.
 
 ## Install
